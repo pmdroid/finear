@@ -61,6 +61,9 @@ const fields = new Set([
   "color",
   "email",
   "isGroup",
+  "url",
+  "subtitle",
+  "sourceType",
 ]);
 const relations = new Set([
   "state",

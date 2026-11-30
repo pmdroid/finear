@@ -123,7 +123,7 @@ async function result(entry: string, extra: Record<string, string | undefined> =
 }
 
 test("CLI starts, SDK persists, authenticated reset restores fixtures, and SIGTERM closes/reopens", async () => {
-  const first = await start();
+  const first = await start({ FINEAR_INBOX: "0" });
   expect((await fetch(new URL("/health", first.url))).status).toBe(200);
   const client = new LinearClient({
     apiUrl: new URL("/graphql", first.url).href,
@@ -140,7 +140,7 @@ test("CLI starts, SDK persists, authenticated reset restores fixtures, and SIGTE
   await stop(first.child);
   expect(first.child.exitCode).toBe(0);
   await expect(fetch(new URL("/health", first.url))).rejects.toThrow();
-  const second = await start({ DATABASE_PATH: first.env.DATABASE_PATH });
+  const second = await start({ DATABASE_PATH: first.env.DATABASE_PATH, FINEAR_INBOX: "0" });
   const persisted = new LinearClient({
     apiUrl: new URL("/graphql", second.url).href,
     apiKey: "finear-fixture-primary-key",
@@ -152,7 +152,7 @@ test("CLI starts, SDK persists, authenticated reset restores fixtures, and SIGTE
   expect((await persisted.issues()).nodes).toHaveLength(0);
   expect((await persisted.projects()).nodes).toHaveLength(0);
   await stop(second.child);
-  const third = await start({ DATABASE_PATH: first.env.DATABASE_PATH });
+  const third = await start({ DATABASE_PATH: first.env.DATABASE_PATH, FINEAR_INBOX: "0" });
   const clean = new LinearClient({
     apiUrl: new URL("/graphql", third.url).href,
     apiKey: "finear-fixture-primary-key",
@@ -198,12 +198,39 @@ test("CLI rejects invalid port and reset configuration without exposing secrets"
 }, 15000);
 
 test("documented SDK example runs against the CLI entry point", async () => {
-  const app = await start();
+  const app = await start({ FINEAR_INBOX: "0" });
   const output = await result("examples/sdk.ts", { FINEAR_URL: app.url.origin });
   expect(output.exit).toBe(0);
   expect(JSON.parse(output.stdout)).toMatchObject({
     parent: "ENG-1",
     children: ["ENG-2", "ENG-3"],
+  });
+  await stop(app.child);
+});
+
+test("default CLI server seeds the inbox fixture", async () => {
+  const app = await start();
+  const response = await fetch(new URL("/graphql", app.url), {
+    method: "POST",
+    headers: {
+      authorization: "finear-fixture-primary-key",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      query: `query { issue(id: "ENG-1") { identifier attachments { nodes { url sourceType } } } }`,
+    }),
+  });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("X-RateLimit-Requests-Remaining")).toBe("2499");
+  const body = (await response.json()) as {
+    data: {
+      issue: { identifier: string; attachments: { nodes: { url: string; sourceType: string }[] } };
+    };
+  };
+  expect(body.data.issue.identifier).toBe("ENG-1");
+  expect(body.data.issue.attachments.nodes[0]).toEqual({
+    url: "https://github.com/acme/linui/pull/128",
+    sourceType: "github",
   });
   await stop(app.child);
 });

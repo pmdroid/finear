@@ -157,6 +157,8 @@ test("HTTP consent binds callback/state, creates a distinct app, stores hashes, 
   const result = await response.json();
   expect(result.token_type).toBe("Bearer");
   expect(result.expires_in).toBe(86400);
+  expect(oauthLifetimes.access).toBe(86_400_000);
+  expect(oauthLifetimes.refresh).toBe(2_592_000_000);
   const principal = c.bearer(result.access_token);
   expect(principal.actor).toBe("app");
   expect(principal.userId).not.toBe(primary.user);

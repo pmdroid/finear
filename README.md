@@ -36,13 +36,16 @@ curl http://127.0.0.1:4444/health
 
 Stop with Ctrl-C or SIGTERM. Shutdown waits for application requests and delivery before closing SQLite. Restarting with the same database retains records, OAuth grants and webhook delivery state.
 
-| Variable        | Purpose                                       | Default                       |
-| --------------- | --------------------------------------------- | ----------------------------- |
-| `HOST`          | Listening hostname                            | `127.0.0.1`                   |
-| `PORT`          | Listening port; `0` selects an available port | `4444`                        |
-| `DATABASE_PATH` | SQLite file path                              | `finear.sqlite`               |
-| `CONTROL_TOKEN` | Separate local test-control secret            | Controls disabled when absent |
-| `FINEAR_URL`    | Server origin for reset and examples          | `http://127.0.0.1:4444`       |
+| Variable                       | Purpose                                        | Default                        |
+| ------------------------------ | ---------------------------------------------- | ------------------------------ |
+| `HOST`                         | Listening hostname                             | `127.0.0.1`                    |
+| `PORT`                         | Listening port; `0` selects an available port  | `4444`                         |
+| `DATABASE_PATH`                | SQLite file path                               | `finear.sqlite`                |
+| `CONTROL_TOKEN`                | Separate local test-control secret             | Controls disabled when absent  |
+| `FINEAR_URL`                   | Server origin for reset and examples           | `http://127.0.0.1:4444`        |
+| `FINEAR_INBOX`                 | Seed the LinUI inbox fixture. `0` starts empty | seeded                         |
+| `FINEAR_RATE_LIMIT_REQUESTS`   | Override the hourly GraphQL request ceiling    | API key 2500, OAuth 5000       |
+| `FINEAR_RATE_LIMIT_COMPLEXITY` | Override the hourly complexity ceiling         | API key 3000000, OAuth 2000000 |
 
 Use a separate database for each test run. Keep the loopback binding and choose a control token for your local test environment. Fixture credentials below are public synthetic values, not production credentials.
 
@@ -72,13 +75,17 @@ console.log(
 );
 ```
 
+`bun run start` seeds an inbox fixture in the primary workspace: projects Inbox, Mobile, and Platform, threaded comments, an issue with no project, and a GitHub pull request attachment on `ENG-1`. Set `FINEAR_INBOX=0` before start when a test needs the empty issue sequence (`ENG-1` for the first created issue). Reset restores that same fixture. See [LinUI coverage](docs/linui-coverage.md) for the notification operations, OAuth lifetimes, rate-limit headers, and the exact local client setup.
+
+GraphQL responses include `X-RateLimit-Requests-*`, `X-RateLimit-Complexity-*`, and `X-Complexity`. With `CONTROL_TOKEN` set, `POST /__test/rate-limit` accepts `{ "requestsRemaining": 0 }` to force the next GraphQL call to return HTTP 429.
+
 Run the complete SDK example to create a project, a parent issue, two children and a comment:
 
 ```sh
 bun examples/sdk.ts
 ```
 
-The example accepts `FINEAR_URL`, `LINEAR_API_KEY`, or `LINEAR_ACCESS_TOKEN`. Projects span teams; parent/sub-issues are ordinary Linear issues with `parentId`. Reads, mutations and relationships go through the real GraphQL endpoint.
+The example accepts `FINEAR_URL`, `LINEAR_API_KEY`, or `LINEAR_ACCESS_TOKEN`. Projects span teams; parent/sub-issues are ordinary Linear issues with `parentId`. Reads, mutations and relationships go through the real GraphQL endpoint. With the default inbox fixture, the new parent is `ENG-5`. Set `FINEAR_INBOX=0` when the example should start at `ENG-1`.
 
 ## OAuth
 

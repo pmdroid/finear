@@ -24,7 +24,7 @@ export const oauthLifetimes = {
   code: 600_000,
   consent: 600_000,
   access: 86_400_000,
-  refresh: 7_776_000_000,
+  refresh: 2_592_000_000,
   recovery: 1_800_000,
 } as const;
 

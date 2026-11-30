@@ -33,6 +33,7 @@ bun test tests/integration/application.test.ts
 bun test tests/integration/cli.test.ts
 bun test tests/integration/auth-races.test.ts
 bun test tests/workspace/relations.test.ts
+bun test tests/workspace/inbox.test.ts
 bun test tests/integration/agents.test.ts --test-name-pattern 'repository suggestions'
 ```
 
@@ -44,6 +45,7 @@ bun test tests/integration/agents.test.ts --test-name-pattern 'repository sugges
 | [Authorization races](../tests/integration/auth-races.test.ts) | Real OAuth revocation/team removal while a chunked GraphQL body is held, revalidation before reads/mutations, unchanged entity/outbox counts on denial and stale-principal comparison controls |
 | [Issue relations](../tests/workspace/relations.test.ts) | SDK create/update/delete, outward and inverse connections, pagination, workspace and endpoint access, atomic rejected writes, SQLite reopen and reset |
 | [Repository suggestions](../tests/integration/agents.test.ts) | Protected issue-scoped fixtures, requested-candidate filtering, OAuth session ownership, workspace isolation, persistence and reset |
+| [LinUI inbox](../tests/workspace/inbox.test.ts) | Seeded projects, threaded comments, a project-less notification, GitHub pull request attachment, inbox grouping, notification mutations, and rate-limit headers |
 
 Configure repository suggestions with the control token and a fixture human whose workspace contains the issue:
 
