@@ -9,6 +9,7 @@ const application = await createApplication({
   hostname: process.env.HOST ?? "127.0.0.1",
   port,
   controlToken: process.env.CONTROL_TOKEN,
+  inbox: process.env.FINEAR_INBOX !== "0",
 });
 console.log(`Finear listening at ${application.url}`);
 

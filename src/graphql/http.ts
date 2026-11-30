@@ -1,4 +1,10 @@
-import { parse, validate, validateSchema, type GraphQLScalarType } from "graphql";
+import {
+  parse,
+  validate,
+  validateSchema,
+  type DocumentNode,
+  type GraphQLScalarType,
+} from "graphql";
 import type { Runtime } from "../core/runtime";
 import type { Principal } from "../core/principal";
 import { DomainError } from "../core/errors";
@@ -13,6 +19,7 @@ import {
   type ResolverMap,
 } from "./composition";
 import { deriveSchema, loadContract, operationInventory, type OperationRoots } from "./contract";
+import { createRateLimiter, queryComplexity, type RateLimiter } from "./rate-limit";
 import { contractScalars } from "./scalars";
 
 export interface GraphQLHandlerOptions {
@@ -21,6 +28,7 @@ export interface GraphQLHandlerOptions {
   roots?: OperationRoots;
   operations?: readonly string[];
   scalars?: readonly GraphQLScalarType[];
+  rateLimiter?: RateLimiter;
 }
 
 export async function createGraphQLHandler(
@@ -42,6 +50,7 @@ export async function createGraphQLHandler(
     composeResolvers(...(options.resolverMaps ?? [supportingResolvers()])),
     scalars,
   );
+  const rateLimiter = options.rateLimiter ?? createRateLimiter(runtime.clock);
   const authenticate =
     options.authenticate ?? ((request: Request) => authenticateFixture(request, runtime));
   return async (request) => {
@@ -102,9 +111,16 @@ export async function createGraphQLHandler(
           { status: error instanceof DomainError ? 401 : 500 },
         );
       }
+      const decision = rateLimiter.take(principal, complexity(schema, document, input.variables));
+      if (decision.status)
+        return Response.json(decision.body, {
+          status: decision.status,
+          headers: decision.headers,
+        });
       const result = await executeGraphQL(schema, input, { principal, runtime });
       return Response.json(result, {
         status: result.errors?.some((error) => !error.path) ? 400 : 200,
+        headers: decision.headers,
       });
     } catch (error) {
       return Response.json(
@@ -119,4 +135,16 @@ export async function createGraphQLHandler(
       );
     }
   };
+}
+
+function complexity(
+  schema: Parameters<typeof queryComplexity>[0],
+  document: DocumentNode,
+  variables: Record<string, unknown> | undefined,
+) {
+  try {
+    return queryComplexity(schema, document, variables);
+  } catch {
+    return 1;
+  }
 }

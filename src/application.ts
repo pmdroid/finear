@@ -40,6 +40,15 @@ import {
 } from "./workspace/entity-resolvers";
 import { fixtureApiKeys } from "./identity/fixture";
 import {
+  Inbox,
+  createInboxResetOwner,
+  inboxMigrations,
+  inboxOperations,
+  inboxResolvers,
+  inboxRoots,
+} from "./workspace/inbox";
+import { configuredRateLimits, createRateLimiter, type RateLimiter } from "./graphql/rate-limit";
+import {
   agentMigrations,
   agentsResetOwner,
   createAgents,
@@ -57,6 +66,7 @@ export interface ApplicationOptions {
   controlToken?: string;
   clockSource?: () => number;
   clients?: readonly ClientRegistration[];
+  inbox?: boolean;
 }
 
 export interface Application {
@@ -79,6 +89,7 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
     migrations: [
       identityMigrations,
       workspaceEntityMigrations,
+      inboxMigrations,
       agentMigrations,
       repositorySuggestionMigrations,
       deliveryMigrations,
@@ -91,6 +102,7 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
     resetOwners.push(
       identity.resetOwner,
       workspaceEntityResetOwner,
+      createInboxResetOwner(options.inbox === true),
       repositorySuggestionsResetOwner,
       agentsResetOwner,
       deliveryResetOwner,
@@ -109,6 +121,8 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
   });
   agents = createAgents(runtime, workspace, identity);
   const repositories = new RepositorySuggestions(runtime, workspace, agents);
+  const inbox = new Inbox(runtime, workspace);
+  const rateLimiter: RateLimiter = createRateLimiter(runtime.clock, configuredRateLimits());
   const delivery = createDelivery(runtime);
   let server: ReturnType<typeof startServer>;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -177,7 +191,46 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
     }
     if (url.pathname === "/__test/reset" && request.method === "POST") {
       resetRuntime(runtime, resetOwners);
+      rateLimiter.reset();
       return Response.json({ success: true });
+    }
+    if (
+      url.pathname === "/__test/rate-limit" &&
+      (request.method === "GET" || request.method === "POST")
+    ) {
+      if (request.method === "POST") {
+        let input: unknown;
+        try {
+          input = await request.json();
+        } catch {
+          throw new DomainError("INVALID_INPUT", "Invalid JSON body");
+        }
+        if (!input || typeof input !== "object" || Array.isArray(input))
+          throw new DomainError("INVALID_INPUT", "Expected object");
+        const values = input as Record<string, unknown>;
+        const allowed = [
+          "requestLimit",
+          "complexityLimit",
+          "requestsRemaining",
+          "complexityRemaining",
+        ];
+        if (Object.keys(values).some((key) => !allowed.includes(key)))
+          throw new DomainError("INVALID_INPUT", "Unsupported rate limit field");
+        function number(name: string): number | undefined {
+          const value = values[name];
+          if (value === undefined) return undefined;
+          if (typeof value !== "number")
+            throw new DomainError("INVALID_INPUT", `${name} must be a nonnegative integer`);
+          return value;
+        }
+        rateLimiter.configure({
+          requestLimit: number("requestLimit"),
+          complexityLimit: number("complexityLimit"),
+          requestsRemaining: number("requestsRemaining"),
+          complexityRemaining: number("complexityRemaining"),
+        });
+      }
+      return Response.json({ success: true, ...rateLimiter.description() });
     }
     if (url.pathname === "/__test/repository-suggestions" && request.method === "POST") {
       let input: unknown;
@@ -295,6 +348,7 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
         supportingResolvers(),
         identityResolvers(),
         workspaceEntityResolvers(workspace),
+        inboxResolvers(inbox, workspace),
         agentsResolvers(agents),
         deliveryResolvers(),
       ],
@@ -303,11 +357,13 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
           "issueRepositorySuggestions",
           ...supportingRoots,
           ...workspaceEntityRoots,
+          ...inboxRoots.query,
           ...agentsRoots.query,
           ...featureRoots.webhook.query,
         ],
         mutation: [
           ...Object.keys(workspaceEntityResolvers(workspace).Mutation!),
+          ...inboxRoots.mutation,
           ...agentsRoots.mutation,
           ...featureRoots.webhook.mutation,
         ],
@@ -315,9 +371,11 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
       operations: [
         ...deliveredOperations,
         ...workspaceEntityOperations,
+        ...inboxOperations,
         ...agentsOperations,
         ...featureOperations.webhook,
       ],
+      rateLimiter,
     });
     server = startServer({
       hostname: options.hostname,
@@ -368,7 +426,13 @@ export async function createApplication(options: ApplicationOptions): Promise<Ap
     agents,
     drain: () => serialize(() => delivery.runDue()),
     advance: (milliseconds) => serialize(() => exclusively(() => advance(milliseconds))),
-    reset: () => serialize(() => exclusively(() => resetRuntime(runtime, resetOwners))),
+    reset: () =>
+      serialize(() =>
+        exclusively(() => {
+          resetRuntime(runtime, resetOwners);
+          rateLimiter.reset();
+        }),
+      ),
     close() {
       closePromise ??= (async () => {
         closing = true;
